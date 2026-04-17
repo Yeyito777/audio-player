@@ -565,7 +565,7 @@ int main(int argc, char **argv) {
                 break;
             }
 
-            if (c == 'q') {
+            if (c == 'q' || c == 27) {
                 g_stop = 1;
                 break;
             }
