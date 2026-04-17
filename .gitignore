@@ -1,0 +1,9 @@
+audio-play
+*.o
+*.out
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg
+.DS_Store
