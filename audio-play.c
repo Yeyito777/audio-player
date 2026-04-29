@@ -728,26 +728,22 @@ int main(int argc, char **argv) {
             if (mpv_get_double(&g_mpv, "playback-time", &p) == 0 && p >= 0.0) {
                 long long sample_now = now_ms();
                 double projected_position = sampled_position;
-                if (!paused && !eof_reached) {
+                if (!paused || eof_reached) {
                     projected_position += (double)(sample_now - sampled_position_at) / 1000.0;
                 }
 
-                if (paused || eof_reached || p < sampled_position - 0.25 || p > projected_position + 0.05) {
+                if ((paused && !eof_reached) || p < sampled_position - 0.25 || (!eof_reached && p > projected_position + 0.05)) {
                     sampled_position = p;
                     sampled_position_at = sample_now;
                 }
             }
 
-            if (eof_reached && duration > 0.0) {
+            position = sampled_position;
+            if (!paused || eof_reached) {
+                position += (double)(now_ms() - sampled_position_at) / 1000.0;
+            }
+            if (duration > 0.0 && position > duration) {
                 position = duration;
-            } else {
-                position = sampled_position;
-                if (!paused) {
-                    position += (double)(now_ms() - sampled_position_at) / 1000.0;
-                }
-                if (duration > 0.0 && position > duration) {
-                    position = duration;
-                }
             }
 
             draw_status(position, duration, pending_digits);
