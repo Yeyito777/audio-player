@@ -310,6 +310,10 @@ static int mpv_seek_percent(Mpv *mpv, int percent) {
     return mpv_request(mpv, command, false, NULL);
 }
 
+static int mpv_toggle_pause(Mpv *mpv) {
+    return mpv_request(mpv, "[\"cycle\",\"pause\"]", false, NULL);
+}
+
 static int connect_socket(const char *socket_path) {
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) {
@@ -359,6 +363,7 @@ static int spawn_mpv(Mpv *mpv, const char *file_path) {
             "--terminal=no",
             "--input-terminal=no",
             "--force-window=no",
+            "--keep-open=yes",
             "--really-quiet",
             ipc_arg,
             "--",
@@ -565,9 +570,14 @@ int main(int argc, char **argv) {
                 break;
             }
 
-            if (c == 'q' || c == 27) {
+            if (c == 27) {
                 g_stop = 1;
                 break;
+            }
+            if (c == ' ') {
+                pending_digits[0] = '\0';
+                mpv_toggle_pause(&g_mpv);
+                continue;
             }
             if (c == 'h') {
                 pending_digits[0] = '\0';
