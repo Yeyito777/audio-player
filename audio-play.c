@@ -223,6 +223,29 @@ static bool parse_data_double(const char *line, double *value) {
     return true;
 }
 
+static bool parse_data_bool(const char *line, bool *value) {
+    const char *p = strstr(line, "\"data\":");
+    if (!p) {
+        return false;
+    }
+
+    p += strlen("\"data\":");
+    while (isspace((unsigned char)*p)) {
+        p++;
+    }
+
+    if (strncmp(p, "true", 4) == 0) {
+        *value = true;
+        return true;
+    }
+    if (strncmp(p, "false", 5) == 0) {
+        *value = false;
+        return true;
+    }
+
+    return false;
+}
+
 static int mpv_request(Mpv *mpv, const char *command_json, bool want_data, double *data_out) {
     char message[512];
     int request_id = mpv->next_request_id++;
@@ -283,6 +306,62 @@ static int mpv_get_double(Mpv *mpv, const char *property, double *value_out) {
         return -1;
     }
     return mpv_request(mpv, command, true, value_out);
+}
+
+static int mpv_get_bool(Mpv *mpv, const char *property, bool *value_out) {
+    char command[256];
+    int n = snprintf(command, sizeof(command), "[\"get_property\",\"%s\"]", property);
+    if (n < 0 || (size_t)n >= sizeof(command)) {
+        return -1;
+    }
+
+    char message[512];
+    int request_id = mpv->next_request_id++;
+    int written = snprintf(
+        message,
+        sizeof(message),
+        "{\"command\":%s,\"request_id\":%d}\n",
+        command,
+        request_id
+    );
+
+    if (written < 0 || (size_t)written >= sizeof(message)) {
+        return -1;
+    }
+
+    if (write_all(mpv->fd, message, (size_t)written) != 0) {
+        return -1;
+    }
+
+    long long deadline = now_ms() + RESPONSE_WAIT_MS;
+    char line[4096];
+
+    while (now_ms() < deadline) {
+        int remaining = (int)(deadline - now_ms());
+        if (remaining < 1) {
+            remaining = 1;
+        }
+
+        int len = read_line_timeout(mpv->fd, line, sizeof(line), remaining);
+        if (len < 0) {
+            return -1;
+        }
+        if (len == 0) {
+            continue;
+        }
+
+        int seen_id = -1;
+        if (!parse_request_id(line, &seen_id) || seen_id != request_id) {
+            continue;
+        }
+        if (!response_success(line)) {
+            return -1;
+        }
+
+        return parse_data_bool(line, value_out) ? 0 : -1;
+    }
+
+    return -1;
 }
 
 static int mpv_seek_relative(Mpv *mpv, double seconds) {
@@ -632,8 +711,11 @@ int main(int argc, char **argv) {
         }
 
         if (now - last_poll_at >= POLL_MS) {
+            bool eof_reached = false;
             double p = 0.0;
-            if (mpv_get_double(&g_mpv, "playback-time", &p) == 0 && p >= 0.0) {
+            if (mpv_get_bool(&g_mpv, "eof-reached", &eof_reached) == 0 && eof_reached && duration > 0.0) {
+                position = duration;
+            } else if (mpv_get_double(&g_mpv, "playback-time", &p) == 0 && p >= 0.0) {
                 position = p;
             }
             draw_status(position, duration, pending_digits);
