@@ -624,8 +624,12 @@ int main(int argc, char **argv) {
     }
 
     double position = 0.0;
+    double sampled_position = 0.0;
     double duration = -1.0;
+    bool paused = false;
+    bool eof_reached = false;
     char pending_digits[4] = "";
+    long long sampled_position_at = now_ms();
     long long last_digit_at = 0;
     long long last_poll_at = 0;
     long long last_duration_at = 0;
@@ -711,13 +715,41 @@ int main(int argc, char **argv) {
         }
 
         if (now - last_poll_at >= POLL_MS) {
-            bool eof_reached = false;
             double p = 0.0;
-            if (mpv_get_bool(&g_mpv, "eof-reached", &eof_reached) == 0 && eof_reached && duration > 0.0) {
-                position = duration;
-            } else if (mpv_get_double(&g_mpv, "playback-time", &p) == 0 && p >= 0.0) {
-                position = p;
+            bool new_eof_reached = false;
+            bool new_paused = false;
+
+            if (mpv_get_bool(&g_mpv, "eof-reached", &new_eof_reached) == 0) {
+                eof_reached = new_eof_reached;
             }
+            if (mpv_get_bool(&g_mpv, "pause", &new_paused) == 0) {
+                paused = new_paused;
+            }
+            if (mpv_get_double(&g_mpv, "playback-time", &p) == 0 && p >= 0.0) {
+                long long sample_now = now_ms();
+                double projected_position = sampled_position;
+                if (!paused && !eof_reached) {
+                    projected_position += (double)(sample_now - sampled_position_at) / 1000.0;
+                }
+
+                if (paused || eof_reached || p < sampled_position - 0.25 || p > projected_position + 0.05) {
+                    sampled_position = p;
+                    sampled_position_at = sample_now;
+                }
+            }
+
+            if (eof_reached && duration > 0.0) {
+                position = duration;
+            } else {
+                position = sampled_position;
+                if (!paused) {
+                    position += (double)(now_ms() - sampled_position_at) / 1000.0;
+                }
+                if (duration > 0.0 && position > duration) {
+                    position = duration;
+                }
+            }
+
             draw_status(position, duration, pending_digits);
             last_poll_at = now;
         }
